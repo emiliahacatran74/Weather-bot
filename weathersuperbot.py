@@ -3,12 +3,17 @@ import telebot
 import requests
 import sqlite3
 import os
+import threading
+import time
+import datetime
+from dotenv import load_dotenv
 from telebot.async_telebot import AsyncTeleBot
 #создаем подключение
+load_dotenv()
 con = sqlite3.connect("database.db") 
 bot = AsyncTeleBot(os.environ.get('API_TOKEN'))
 
-async def get_weather(latitude, longitude):
+def get_weather(latitude, longitude):
     request = requests.get(f'https://api.openweathermap.org/data/2.5/weather?lat={latitude}&lon={longitude}&units=metric&appid={os.environ.get('API_KEY')}')
     data = request.json()
     return data
@@ -77,6 +82,35 @@ UPDATE Users SET time = ? WHERE id = ?
 
     await bot.reply_to(message, 'Поздравляю! Вы зарегистрированы')
 
+
+async def send_weather():
+    time.sleep(60)
+    conf = sqlite3.connect("database.db") 
+    while True:
+        curcora = conf.cursor()
+        #получает текующий час
+        hour = datetime.datetime.now().hour
+        #получем всех пользователей, которые выбрали текующий час
+        curcora.execute('''
+            SELECT * FROM Users WHERE time = ?
+            ''',(hour,))
+        
+        #получение выдачи команды SQL
+        users=curcora.fetchall()
+        #перебираем всех пользователей, которые выбрали это время
+        for user in users:
+            data = get_weather(user[1], user[2])
+            await bot.send_message(user[0], f'Погода в {data["name"]} \n Температура: {data["main"]["temp"]} ')
+        time.sleep(3600)
+
+
+def background():
+    #запускаем асинхронную функцию в отдельном синхронном потоке
+    asyncio.run(send_weather())
+#создаем отдельный поток(не блокируем поток бота)
+thread = threading.Thread(target=background)
+thread.daemon = True
+thread.start()
 
 
 asyncio.run(bot.polling())
